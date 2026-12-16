@@ -1,0 +1,356 @@
+
+using UnityEngine;
+using System.Collections.Generic;
+
+public class FootballGameBootstrap : MonoBehaviour
+{
+    const float FIELD_WIDTH = 58f;
+    const float FIELD_LENGTH = 94f;
+
+    public Color homeColor = new Color(0.8f, 0.02f, 0.04f);
+    public Color awayColor = new Color(0.92f, 0.94f, 1f);
+
+    GameObject ball;
+    Transform controlledPlayer;
+    Rigidbody ballBody;
+
+    readonly List<Transform> homePlayers = new();
+    readonly List<Transform> awayPlayers = new();
+
+    float moveSpeed = 7f;
+    float matchTime;
+    int homeScore;
+    int awayScore;
+
+    void Start()
+    {
+        Application.targetFrameRate = 60;
+        CreateLighting();
+        CreatePitch();
+        CreateGoals();
+        CreateTeams();
+        CreateBall();
+        CreateCamera();
+    }
+
+    Material Mat(Color color)
+    {
+        Material m = new Material(Shader.Find("Standard"));
+        m.color = color;
+        return m;
+    }
+
+    GameObject Cube(string name, Vector3 pos,
+                    Vector3 size, Color color)
+    {
+        GameObject obj = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        obj.name = name;
+        obj.transform.position = pos;
+        obj.transform.localScale = size;
+        obj.GetComponent<Renderer>().material = Mat(color);
+        return obj;
+    }
+
+    void CreateLighting()
+    {
+        RenderSettings.ambientLight = new Color(.55f,.55f,.6f);
+
+        GameObject lightObject = new GameObject("Stadium Sun");
+        Light sun = lightObject.AddComponent<Light>();
+        sun.type = LightType.Directional;
+        sun.intensity = 1.25f;
+        sun.shadows = LightShadows.Soft;
+        lightObject.transform.rotation =
+            Quaternion.Euler(48f, -30f, 0f);
+    }
+
+    void CreatePitch()
+    {
+        Cube("Football Pitch",
+            Vector3.zero,
+            new Vector3(FIELD_WIDTH,.3f,FIELD_LENGTH),
+            new Color(.04f,.3f,.08f));
+
+        for (int i = 0; i < 10; i++)
+        {
+            float z = -47f + i * 9.4f;
+            Color grass = i % 2 == 0
+                ? new Color(.06f,.39f,.1f)
+                : new Color(.04f,.32f,.08f);
+
+            Cube("Grass Stripe",
+                new Vector3(0,.16f,z),
+                new Vector3(FIELD_WIDTH,.02f,9.4f),
+                grass);
+        }
+
+        Color white = Color.white;
+
+        Line(new Vector3(-29,.19f,-47),
+             new Vector3(29,.19f,-47), white);
+        Line(new Vector3(-29,.19f,47),
+             new Vector3(29,.19f,47), white);
+        Line(new Vector3(-29,.19f,-47),
+             new Vector3(-29,.19f,47), white);
+        Line(new Vector3(29,.19f,-47),
+             new Vector3(29,.19f,47), white);
+        Line(new Vector3(-29,.19f,0),
+             new Vector3(29,.19f,0), white);
+
+        CreateCircle(9.15f, 0f);
+        CreatePenaltyArea(-1);
+        CreatePenaltyArea(1);
+    }
+
+    void Line(Vector3 a, Vector3 b, Color color)
+    {
+        GameObject line = GameObject.CreatePrimitive(
+            PrimitiveType.Cube);
+
+        line.name = "Pitch Line";
+        line.transform.position = (a + b) / 2f;
+
+        Vector3 direction = b - a;
+        line.transform.rotation =
+            Quaternion.LookRotation(direction);
+
+        line.transform.localScale =
+            new Vector3(.12f,.035f,direction.magnitude);
+
+        line.GetComponent<Renderer>().material = Mat(color);
+        Destroy(line.GetComponent<Collider>());
+    }
+
+    void CreateCircle(float radius, float z)
+    {
+        for (int i = 0; i < 64; i++)
+        {
+            float a = i * Mathf.PI * 2f / 64f;
+            float b = (i + 1) * Mathf.PI * 2f / 64f;
+
+            Vector3 p1 = new Vector3(
+                Mathf.Cos(a)*radius,.2f,
+                z+Mathf.Sin(a)*radius);
+
+            Vector3 p2 = new Vector3(
+                Mathf.Cos(b)*radius,.2f,
+                z+Mathf.Sin(b)*radius);
+
+            Line(p1,p2,Color.white);
+        }
+    }
+
+    void CreatePenaltyArea(int side)
+    {
+        float z = side * 47f;
+        float inner = z - side * 16.5f;
+
+        Line(new Vector3(-20,.2f,z),
+             new Vector3(-20,.2f,inner),Color.white);
+
+        Line(new Vector3(20,.2f,z),
+             new Vector3(20,.2f,inner),Color.white);
+
+        Line(new Vector3(-20,.2f,inner),
+             new Vector3(20,.2f,inner),Color.white);
+    }
+
+    void CreateGoals()
+    {
+        foreach (int side in new int[] {-1,1})
+        {
+            float z = side * 47f;
+            Color goalColor = Color.white;
+
+            Cube("Goal Left",
+                new Vector3(-3.7f,1.25f,z),
+                new Vector3(.18f,2.5f,.18f),goalColor);
+
+            Cube("Goal Right",
+                new Vector3(3.7f,1.25f,z),
+                new Vector3(.18f,2.5f,.18f),goalColor);
+
+            Cube("Goal Crossbar",
+                new Vector3(0,2.5f,z),
+                new Vector3(7.5f,.18f,.18f),goalColor);
+        }
+    }
+
+    void CreateTeams()
+    {
+        Vector3[] formation =
+        {
+            new Vector3(0,0,40),
+            new Vector3(-19,0,25),
+            new Vector3(-7,0,26),
+            new Vector3(7,0,26),
+            new Vector3(19,0,25),
+            new Vector3(-19,0,7),
+            new Vector3(-7,0,8),
+            new Vector3(7,0,8),
+            new Vector3(19,0,7),
+            new Vector3(-8,0,-13),
+            new Vector3(8,0,-13)
+        };
+
+        for (int i = 0; i < 11; i++)
+        {
+            Transform p = CreatePlayer(
+                "Red Player " + (i+1),
+                formation[i],homeColor);
+
+            homePlayers.Add(p);
+
+            if (i == 9)
+                controlledPlayer = p;
+
+            Vector3 awayPosition =
+                new Vector3(formation[i].x,0,-formation[i].z);
+
+            Transform opponent = CreatePlayer(
+                "White Player " + (i+1),
+                awayPosition,awayColor);
+
+            awayPlayers.Add(opponent);
+        }
+    }
+
+    Transform CreatePlayer(
+        string playerName, Vector3 position, Color color)
+    {
+        GameObject player = new GameObject(playerName);
+        player.transform.position = position;
+
+        GameObject body = GameObject.CreatePrimitive(
+            PrimitiveType.Capsule);
+
+        body.name = "Player Body";
+        body.transform.SetParent(player.transform);
+        body.transform.localPosition = new Vector3(0,1,0);
+        body.transform.localScale =
+            new Vector3(.75f,1f,.75f);
+
+        body.GetComponent<Renderer>().material = Mat(color);
+
+        GameObject head = GameObject.CreatePrimitive(
+            PrimitiveType.Sphere);
+
+        head.name = "Player Head";
+        head.transform.SetParent(player.transform);
+        head.transform.localPosition = new Vector3(0,2.05f,0);
+        head.transform.localScale = Vector3.one * .42f;
+        head.GetComponent<Renderer>().material =
+            Mat(new Color(.75f,.53f,.38f));
+
+        Rigidbody rb = player.AddComponent<Rigidbody>();
+        rb.constraints =
+            RigidbodyConstraints.FreezeRotation;
+
+        return player.transform;
+    }
+
+    void CreateBall()
+    {
+        ball = GameObject.CreatePrimitive(
+            PrimitiveType.Sphere);
+
+        ball.name = "Football";
+        ball.transform.position =
+            new Vector3(0,.55f,0);
+
+        ball.transform.localScale = Vector3.one * .76f;
+        ball.GetComponent<Renderer>().material =
+            Mat(Color.white);
+
+        ballBody = ball.AddComponent<Rigidbody>();
+        ballBody.mass = .43f;
+        ballBody.drag = .35f;
+        ballBody.angularDrag = .08f;
+        ballBody.collisionDetectionMode =
+            CollisionDetectionMode.Continuous;
+    }
+
+    void CreateCamera()
+    {
+        GameObject cameraObject =
+            new GameObject("TV Football Camera");
+
+        Camera cam = cameraObject.AddComponent<Camera>();
+        cam.fieldOfView = 55f;
+        camObjectSetup(cam);
+
+        AudioListener listener =
+            cameraObject.AddComponent<AudioListener>();
+    }
+
+    void camObjectSetup(Camera cam)
+    {
+        cam.transform.position = new Vector3(0,27,35);
+        cam.transform.rotation =
+            Quaternion.Euler(38,0,0);
+        cam.nearClipPlane = .1f;
+        cam.farClipPlane = 250f;
+    }
+
+    void Update()
+    {
+        matchTime += Time.deltaTime;
+
+        if (controlledPlayer == null)
+            return;
+
+        float horizontal = Input.GetAxisRaw("Horizontal");
+        float vertical = Input.GetAxisRaw("Vertical");
+
+        Vector3 direction =
+            new Vector3(horizontal,0,vertical).normalized;
+
+        float speed = Input.GetKey(KeyCode.LeftShift)
+            ? moveSpeed * 1.4f : moveSpeed;
+
+        controlledPlayer.position +=
+            direction * speed * Time.deltaTime;
+
+        if (direction.sqrMagnitude > .01f)
+            controlledPlayer.rotation =
+                Quaternion.LookRotation(direction);
+
+        if (Input.GetKeyDown(KeyCode.Space))
+            ShootBall();
+
+        if (Input.GetKeyDown(KeyCode.E))
+            PassBall();
+    }
+
+    void ShootBall()
+    {
+        if (ball == null || controlledPlayer == null)
+            return;
+
+        Vector3 direction =
+            controlledPlayer.forward;
+
+        ball.transform.position =
+            controlledPlayer.position +
+            direction * 1.4f +
+            Vector3.up * .5f;
+
+        ballBody.velocity =
+            direction * 19f + Vector3.up * 3f;
+    }
+
+    void PassBall()
+    {
+        if (ball == null || controlledPlayer == null)
+            return;
+
+        Vector3 direction = controlledPlayer.forward;
+
+        ball.transform.position =
+            controlledPlayer.position +
+            direction * 1.2f +
+            Vector3.up * .3f;
+
+        ballBody.velocity = direction * 10f;
+    }
+}
